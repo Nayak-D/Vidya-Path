@@ -141,6 +141,18 @@ private fun VidyapathApp() {
         }))
     }
 
+    fun editTask(updatedTask: StudyTask) {
+        saveData(appData.copy(tasks = appData.tasks.map { task ->
+            if (task.id == updatedTask.id) updatedTask else task
+        }))
+        notify("Task updated.")
+    }
+
+    fun deleteTask(taskId: String) {
+        saveData(appData.copy(tasks = appData.tasks.filterNot { it.id == taskId }))
+        notify("Task deleted.")
+    }
+
     suspend fun saveProfile(name: String, avatarFileName: String?) {
         val normalized = name.trim()
         require(normalized.isNotBlank()) { "Enter your name to continue." }
@@ -190,6 +202,8 @@ private fun VidyapathApp() {
                             signIn = ::signIn,
                             saveData = ::saveData,
                             updateTask = ::updateTask,
+                            editTask = ::editTask,
+                            deleteTask = ::deleteTask,
                             saveProfile = ::saveProfile,
                             setSelectedSubject = { selectedSubject = it },
                         )

@@ -11,13 +11,19 @@ import java.util.Locale
 data class WeekActivity(val range: String, val activities: Int, val minutes: Int, val current: Boolean)
 
 fun calculateSubjectProgress(data: AppData, subject: String): Int {
-    val topicCount = SUBJECT_TOPICS[subject].orEmpty().size
-    val taskCount = data.tasks.count { it.subject == subject }
-    val total = topicCount + taskCount
-    if (total == 0) return 0
-    val done = data.tasks.count { it.subject == subject && it.done } +
-        SUBJECT_TOPICS[subject].orEmpty().count { it in data.completedTopics[subject].orEmpty() }
-    return done * 100 / total
+    val topics = SUBJECT_TOPICS[subject].orEmpty()
+    val topicCount = topics.size
+    val checkedTopicCount = topics.count { it in data.completedTopics[subject].orEmpty() }
+
+    val subjectTasks = data.tasks.filter { it.subject == subject }
+    val taskCount = subjectTasks.size
+    val doneTaskCount = subjectTasks.count { it.done }
+
+    val totalItems = topicCount + taskCount
+    if (totalItems == 0) return 0
+
+    val completedItems = checkedTopicCount + doneTaskCount
+    return ((completedItems.toFloat() / totalItems.toFloat()) * 100f).toInt().coerceIn(0, 100)
 }
 
 fun calculateWeeklyActivity(data: AppData, today: LocalDate = LocalDate.now()): List<WeekActivity> {

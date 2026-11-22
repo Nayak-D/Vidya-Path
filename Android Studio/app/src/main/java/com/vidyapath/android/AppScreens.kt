@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FolderOpen
@@ -130,6 +131,8 @@ internal fun AppScreenContent(
     signIn: (String, String) -> Unit,
     saveData: (AppData) -> Unit,
     updateTask: (String) -> Unit,
+    editTask: (StudyTask) -> Unit,
+    deleteTask: (String) -> Unit,
     saveProfile: suspend (String, String?) -> Unit,
     setSelectedSubject: (String) -> Unit,
 ) {
@@ -167,8 +170,8 @@ internal fun AppScreenContent(
             title = "Manage Subjects",
             buttonText = "Save Changes",
         )
-        AppScreen.Home -> HomeScreen(data, go, replace, updateTask)
-        AppScreen.Planner -> PlannerScreen(data, go, updateTask)
+        AppScreen.Home -> HomeScreen(data, go, replace, updateTask, editTask, deleteTask)
+        AppScreen.Planner -> PlannerScreen(data, go, updateTask, editTask, deleteTask)
         AppScreen.AddTask -> AddTaskScreen(data, back, notify, { task ->
             saveData(data.copy(tasks = data.tasks + task))
             go(AppScreen.TaskSuccess)
@@ -373,7 +376,16 @@ private fun SubjectsScreen(
 }
 
 @Composable
-private fun HomeScreen(data: AppData, go: (AppScreen) -> Unit, replace: (AppScreen) -> Unit, updateTask: (String) -> Unit) {
+private fun HomeScreen(
+    data: AppData,
+    go: (AppScreen) -> Unit,
+    replace: (AppScreen) -> Unit,
+    updateTask: (String) -> Unit,
+    editTask: (StudyTask) -> Unit,
+    deleteTask: (String) -> Unit,
+) {
+    var editingTask by remember { mutableStateOf<StudyTask?>(null) }
+    var deletingTask by remember { mutableStateOf<StudyTask?>(null) }
     val today = LocalDate.now().toString()
     val tasks = data.tasks.filter { it.date == today }
     val greeting = when (java.time.LocalTime.now().hour) {
@@ -381,6 +393,30 @@ private fun HomeScreen(data: AppData, go: (AppScreen) -> Unit, replace: (AppScre
         in 12..16 -> "Afternoon"
         else -> "Evening"
     }
+
+    editingTask?.let { task ->
+        EditTaskDialog(
+            task = task,
+            subjects = data.subjects,
+            onDismiss = { editingTask = null },
+            onSave = { updated ->
+                editTask(updated)
+                editingTask = null
+            },
+        )
+    }
+
+    deletingTask?.let { task ->
+        DeleteTaskDialog(
+            task = task,
+            onDismiss = { deletingTask = null },
+            onConfirm = {
+                deleteTask(task.id)
+                deletingTask = null
+            },
+        )
+    }
+
     Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Logo()
@@ -406,7 +442,14 @@ private fun HomeScreen(data: AppData, go: (AppScreen) -> Unit, replace: (AppScre
         if (tasks.isEmpty()) {
             EmptyMessage("No tasks today.", button = "Add one") { go(AppScreen.AddTask) }
         } else {
-            tasks.forEach { task -> TaskRow(task, { updateTask(task.id) }) }
+            tasks.forEach { task ->
+                TaskRow(
+                    task = task,
+                    onToggle = { updateTask(task.id) },
+                    onEdit = { editingTask = task },
+                    onDelete = { deletingTask = task },
+                )
+            }
         }
         SectionTitle("Subject Progress", "View All") { replace(AppScreen.Progress) }
         data.subjects.take(3).forEachIndexed { index, subject ->
@@ -423,10 +466,42 @@ private fun HomeScreen(data: AppData, go: (AppScreen) -> Unit, replace: (AppScre
 }
 
 @Composable
-private fun PlannerScreen(data: AppData, go: (AppScreen) -> Unit, updateTask: (String) -> Unit) {
+private fun PlannerScreen(
+    data: AppData,
+    go: (AppScreen) -> Unit,
+    updateTask: (String) -> Unit,
+    editTask: (StudyTask) -> Unit,
+    deleteTask: (String) -> Unit,
+) {
+    var editingTask by remember { mutableStateOf<StudyTask?>(null) }
+    var deletingTask by remember { mutableStateOf<StudyTask?>(null) }
     var selectedDate by remember { mutableStateOf(LocalDate.now()) }
     val dates = (-2L..2L).map { LocalDate.now().plusDays(it) }
     val tasks = data.tasks.filter { it.date == selectedDate.toString() }
+
+    editingTask?.let { task ->
+        EditTaskDialog(
+            task = task,
+            subjects = data.subjects,
+            onDismiss = { editingTask = null },
+            onSave = { updated ->
+                editTask(updated)
+                editingTask = null
+            },
+        )
+    }
+
+    deletingTask?.let { task ->
+        DeleteTaskDialog(
+            task = task,
+            onDismiss = { deletingTask = null },
+            onConfirm = {
+                deleteTask(task.id)
+                deletingTask = null
+            },
+        )
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp)) {
             AppHeader("Study Planner")
@@ -445,7 +520,18 @@ private fun PlannerScreen(data: AppData, go: (AppScreen) -> Unit, updateTask: (S
                 }
             }
             Text(formatDate(selectedDate), modifier = Modifier.padding(top = 16.dp), fontWeight = FontWeight.Bold)
-            if (tasks.isEmpty()) EmptyMessage("No tasks for this day.") else tasks.forEach { TaskRow(it) { updateTask(it.id) } }
+            if (tasks.isEmpty()) {
+                EmptyMessage("No tasks for this day.")
+            } else {
+                tasks.forEach { task ->
+                    TaskRow(
+                        task = task,
+                        onToggle = { updateTask(task.id) },
+                        onEdit = { editingTask = task },
+                        onDelete = { deletingTask = task },
+                    )
+                }
+            }
         }
         androidx.compose.material3.FloatingActionButton(onClick = { go(AppScreen.AddTask) }, modifier = Modifier.align(Alignment.BottomEnd).padding(18.dp)) {
             Icon(Icons.Default.Add, "Add task")
@@ -1275,18 +1361,132 @@ private fun StudyHoursChart(weeks: List<WeekActivity>) {
     }
 
     @Composable
-    private fun TaskRow(task: StudyTask, onToggle: () -> Unit) {
+    private fun TaskRow(
+        task: StudyTask,
+        onToggle: () -> Unit,
+        onEdit: () -> Unit,
+        onDelete: () -> Unit,
+    ) {
         Row(
-            modifier = Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(vertical = 8.dp),
+            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Checkbox(checked = task.done, onCheckedChange = { onToggle() })
-            Column(modifier = Modifier.weight(1f)) {
-                Text(task.topic, fontWeight = FontWeight.Medium, fontSize = 14.sp, color = if (task.done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
-                Text("${task.minutes} minutes · ${task.priority}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .clickable(onClick = onToggle)
+                    .padding(vertical = 4.dp),
+            ) {
+                Text(
+                    task.topic,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 14.sp,
+                    color = if (task.done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    "${task.subject} · ${task.minutes} mins · ${task.priority}",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            IconButton(onClick = onEdit) {
+                Icon(
+                    Icons.Default.Edit,
+                    contentDescription = "Edit Task",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            IconButton(onClick = onDelete) {
+                Icon(
+                    Icons.Default.Delete,
+                    contentDescription = "Delete Task",
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(20.dp),
+                )
             }
         }
         Divider()
+    }
+
+    @Composable
+    private fun EditTaskDialog(
+        task: StudyTask,
+        subjects: List<String>,
+        onDismiss: () -> Unit,
+        onSave: (StudyTask) -> Unit,
+    ) {
+        var subject by remember(task) { mutableStateOf(task.subject) }
+        var topic by remember(task) { mutableStateOf(task.topic) }
+        var date by remember(task) { mutableStateOf(task.date) }
+        var minutes by remember(task) { mutableStateOf(task.minutes.toString()) }
+        var priority by remember(task) { mutableStateOf(task.priority) }
+
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text("Edit Task", fontWeight = FontWeight.Bold, fontSize = 18.sp) },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    ChoiceField("Subject", subject, subjects.ifEmpty { ALL_SUBJECTS }) { subject = it }
+                    AppTextField(topic, { topic = it }, "Topic")
+                    AppTextField(date, { date = it }, "Date (YYYY-MM-DD)")
+                    ChoiceField("Study Time", minutes, listOf("15", "30", "45", "60", "90", "120")) { minutes = it }
+                    ChoiceField("Priority", priority, listOf("High", "Medium", "Low")) { priority = it }
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.Button(onClick = {
+                    if (topic.isNotBlank() && date.isNotBlank()) {
+                        onSave(
+                            task.copy(
+                                subject = subject,
+                                topic = topic.trim(),
+                                date = date.trim(),
+                                minutes = minutes.toIntOrNull() ?: task.minutes,
+                                priority = priority,
+                            ),
+                        )
+                    }
+                }) {
+                    Text("Save Changes")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismiss) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
+
+    @Composable
+    private fun DeleteTaskDialog(
+        task: StudyTask,
+        onDismiss: () -> Unit,
+        onConfirm: () -> Unit,
+    ) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text("Delete Task", fontWeight = FontWeight.Bold, fontSize = 18.sp) },
+            text = { Text("Are you sure you want to delete '${task.topic}'?", fontSize = 14.sp) },
+            confirmButton = {
+                androidx.compose.material3.Button(
+                    onClick = onConfirm,
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                ) {
+                    Text("Delete")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismiss) {
+                    Text("Cancel")
+                }
+            },
+        )
     }
 
     @Composable
